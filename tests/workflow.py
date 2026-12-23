@@ -571,6 +571,40 @@ class Workflow(unittest.TestCase):
         self.assertFalse(first["wake"])
 
 
+    def test_no_work_done(self):
+        self.create()
+        # A hand-written bullet with the commit's own text must survive prepare and undo.
+        day = tasks.report_day(None, self.app.c["timezone"], self.app.c["workdays"])
+        doc = self.jira.issues["1"]["fields"]["description"]
+        tasks.append_bullets(doc, [{"summary": "Preserve human notes"}], day)
+        before = copy.deepcopy(doc)
+        start = self.app.s["branches"]["PROJ-1"]["sha"]
+        sha = self.push()
+        with patch.object(self.app, "summarize", side_effect=AssertionError("summarized")):
+            self.app.prepare(
+                argparse.Namespace(progress=["PROJ-1=40"], no_work_done=True, max_commits=None)
+            )
+        r = list(self.app.s["reports"].values())[-1]
+        self.assertEqual(r["status"], "queued")
+        self.assertIn(sha, r["text"])
+        self.assertIn("progress: 40%", r["text"])
+        self.assertEqual(self.jira.issue("1")["fields"]["description"], before)
+        self.assertEqual(self.recorded(), [sha])
+        self.assertEqual(self.app.s["branches"]["PROJ-1"]["sha"], sha)
+
+        self.app.undo(r, confirm=False)
+        self.assertEqual(self.jira.issue("1")["fields"]["description"], before)
+        self.assertEqual(self.recorded(), [])
+        self.assertEqual(self.app.s["branches"]["PROJ-1"]["sha"], start)
+
+        # An issue without a description can be reported this way.
+        self.jira.issues["1"]["fields"]["description"] = None
+        self.app.prepare(
+            argparse.Namespace(progress=["PROJ-1=100"], no_work_done=True, max_commits=None)
+        )
+        self.assertIsNone(self.jira.issue("1")["fields"]["description"])
+        self.assertEqual(list(self.app.s["reports"].values())[-1]["status"], "queued")
+
     def test_no_progress(self):
         self.create()
         self.push()

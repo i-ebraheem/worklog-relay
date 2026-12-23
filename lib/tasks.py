@@ -937,7 +937,9 @@ class App:
         if not rows:
             print("No updates to schedule.")
             return
-        self.summarize(rows, args)
+        work_done = not getattr(args, "no_work_done", False)
+        if work_done:
+            self.summarize(rows, args)
         day = report_day(getattr(args, "date", None), c["timezone"], c["workdays"])
         msg = render(day, rows)
         size = len(msg.encode("utf-8"))
@@ -951,6 +953,7 @@ class App:
             "text": msg,
             "space": c["chat_space"] if chat else None,
             "chat": chat,
+            "work_done": work_done,
             "status": "writing",
             "delay": delay,
             "day": day,
@@ -987,7 +990,8 @@ class App:
             self.s["latest"][row["key"]] = r["id"]
         self.save()
         if not chat:
-            print(f"{r['id']}: Jira updated (Google Chat is disabled).")
+            done = "Jira updated" if r.get("work_done", True) else "recorded without writing Work Done"
+            print(f"{r['id']}: {done} (Google Chat is disabled).")
             try:
                 self.deliver_report(r)
             except (OSError, RuntimeError, ValueError, KeyError) as e:
@@ -1006,25 +1010,27 @@ class App:
 
         The property entry is saved first as unwritten, then the description, then the
         entry is marked written, so a rerun after a failure neither loses nor repeats
-        bullets.
+        bullets. With --no-work-done only the property is saved.
         """
         key = row["key"]
+        write_doc = r.get("work_done", True)
         doc = copy.deepcopy(issue["fields"]["description"])
-        if not doc:
+        if not doc and write_doc:
             raise ValueError(f"{key}: missing description; restore Work Done and retry.")
         record = self.jira.get_property(row["id"], PROPERTY) or {"version": 1, "reports": []}
         entry = next((e for e in record["reports"] if e["id"] == r["id"]), None)
         if entry and entry.get("written"):
             return
         done = {sha for e in record["reports"] if e["id"] != r["id"] for sha in e.get("commits", [])}
-        done |= set(section_links(doc))  # older reports linked each commit in Work Done
+        if write_doc:
+            done |= set(section_links(doc))  # older reports linked each commit in Work Done
         commits = [
             c for c in row["commits"]
             if commit_sha(c) not in done and c["url"] not in done
         ]
         # A summary replaces the per-commit lines when every commit is still new.
         lines = row.get("lines") if commits and len(commits) == len(row["commits"]) else None
-        lines = lines or [c["summary"] for c in commits]
+        lines = (lines or [c["summary"] for c in commits]) if write_doc else []
         if entry is None:
             entry = {"id": r["id"], "day": day, "commits": [commit_sha(c) for c in commits],
                      "lines": lines, "written": False}
@@ -1034,7 +1040,7 @@ class App:
             lines = []  # an earlier attempt already wrote them
         else:
             lines = entry.get("lines", lines)
-        if append_bullets(doc, [{"summary": line} for line in lines], day):
+        if write_doc and append_bullets(doc, [{"summary": line} for line in lines], day):
             self.jira.api("/rest/api/3/issue/" + row["id"], {"fields": {"description": doc}}, "PUT")
         entry["written"] = True
         self.jira.set_property(row["id"], PROPERTY, record)
@@ -1097,7 +1103,10 @@ class App:
             print("- no Chat message (Google Chat is disabled)")
         else:
             print("- " + ("cancel the Chat message" if unsent else "the Chat message was already sent; delete it in Chat yourself"))
-        print("- remove this report's commit bullets from Work Done in Jira")
+        if r.get("work_done", True):
+            print("- remove this report's commit bullets from Work Done in Jira")
+        else:
+            print("- no Work Done bullets to remove (prepared with --no-work-done)")
         print("- restore the reporting start so these commits are reported again")
         if confirm and input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             print("Nothing changed.")
@@ -1111,7 +1120,9 @@ class App:
                 entry = next((e for e in record["reports"] if e["id"] == r["id"]), None)
                 issue = self.jira.issue(row["id"])
                 doc = copy.deepcopy(issue["fields"]["description"])
-                if entry:
+                if not r.get("work_done", True):
+                    changed = False
+                elif entry:
                     shas = set(entry["commits"])
                     texts = entry.get("lines") or [c["summary"] for c in row["commits"] if commit_sha(c) in shas]
                     changed = doc and remove_bullets(doc, day=entry["day"], texts=texts)
@@ -1345,6 +1356,11 @@ def main():
         type=int,
         metavar="MINUTES",
         help="Minutes before the Chat message is sent (default: delay_minutes in the settings, else 30)",
+    )
+    prepare.add_argument(
+        "--no-work-done",
+        action="store_true",
+        help="Leave the Jira descriptions unchanged; everything else in the report stays the same",
     )
     prepare.add_argument(
         "--no-summary",

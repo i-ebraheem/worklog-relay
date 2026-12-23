@@ -343,6 +343,7 @@ task-report prepare --date 01-12-2026                   # date the report other 
 task-report prepare --max-commits 20                    # report only the oldest 20 commits per issue
 task-report prepare --yes                               # accept the Work Done summaries without asking
 task-report prepare --agent claude --model sonnet      # pick the summary agent and model this time
+task-report prepare --no-work-done                      # leave the Jira descriptions unchanged
 task-report prepare --no-summary                        # one Work Done line per commit message this time
 ```
 
@@ -357,6 +358,8 @@ The next report starts **after** `abc1234`. Use `bind` without `--from` for a re
 **Progress only.** You can report a new percentage without new commits. An issue with no new commits and an unchanged percentage is skipped.
 
 **Without progress.** `--no-progress` reports the new commits of every issue and leaves the `progress:` line out of the message. For a single issue, type `-` at its prompt or pass `--progress PROJ-123=-`. The last reported percentage is kept. Such a report never moves an issue to Done, and it replaces an earlier 100% report that hasn't been sent yet as the latest one, so that report won't close the issue either.
+
+**Without Work Done.** `--no-work-done` leaves the Jira description unchanged and writes no summary. The Chat message, the percentage and the move to Done work as usual. The commits still count as reported (they are recorded in the hidden `worklog-relay` property), so a later `prepare` won't add them to Work Done. Use `undo` first if you change your mind.
 
 **Big reports.** A Chat message is limited to 32,000 bytes. Select fewer issues or use `--max-commits`. 100% is refused for a partial batch: report the rest first.
 
@@ -378,7 +381,7 @@ The next report starts **after** `abc1234`. Use `bind` without `--from` for a re
 
 | Command | Meaning |
 |---|---|
-| `prepare [--progress KEY=P ... \| --no-progress] [--date DD-MM-YYYY] [--delay MIN] [--max-commits N] [--yes] [--no-summary] [--agent NAME] [--model NAME] [--effort LEVEL] [--agent-timeout SECONDS]` | Build a report, write Jira, and queue or perform delivery. |
+| `prepare [--progress KEY=P ... \| --no-progress] [--date DD-MM-YYYY] [--delay MIN] [--max-commits N] [--yes] [--no-work-done] [--no-summary] [--agent NAME] [--model NAME] [--effort LEVEL] [--agent-timeout SECONDS]` | Build a report, write Jira, and queue or perform delivery. |
 | `list` | Show reports: `ID  status  send-time  space`. Outside a project repository it lists every project. `OVERDUE` marks a report that should have been sent, with its last error. |
 | `preview ID` | Print the message text of a report. |
 | `cancel ID` | Stop an unsent report (`writing`, `queued` or `sending`). Jira bullets and boundaries stay as they are. |
