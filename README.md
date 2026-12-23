@@ -328,7 +328,7 @@ task-report prepare
 1. Fetches the remote and lists your **open issues assigned to you** in the project.
 2. For each issue, finds its branch: the one bound to it, or else the single local branch whose name contains the key.
 3. Collects pushed commits after the issue's boundary.
-4. Asks for a progress percentage per issue. Press Enter to skip an issue.
+4. Asks for a progress percentage per issue. Press Enter to skip an issue, or type `-` to report its commits without a percentage.
 5. Writes the commit bullets into each issue's Work Done, then queues the Chat message and registers its send time.
 
 Typical runs:
@@ -337,6 +337,7 @@ Typical runs:
 task-report prepare                                     # interactive
 task-report prepare --progress PROJ-123=70              # only this issue, no prompts
 task-report prepare --progress PROJ-123=100 --progress PROJ-140=40
+task-report prepare --no-progress                       # every issue with new commits, no percentages, no progress prompts
 task-report prepare --delay 5                           # send in 5 minutes instead of delay_minutes
 task-report prepare --date 01-12-2026                   # date the report other than the previous workday
 task-report prepare --max-commits 20                    # report only the oldest 20 commits per issue
@@ -354,6 +355,8 @@ task-report bind PROJ-123 feature/PROJ-123-validate-source-versions --from abc12
 The next report starts **after** `abc1234`. Use `bind` without `--from` for a renamed branch, or when more than one branch matches the key.
 
 **Progress only.** You can report a new percentage without new commits. An issue with no new commits and an unchanged percentage is skipped.
+
+**Without progress.** `--no-progress` reports the new commits of every issue and leaves the `progress:` line out of the message. For a single issue, type `-` at its prompt or pass `--progress PROJ-123=-`. The last reported percentage is kept. Such a report never moves an issue to Done, and it replaces an earlier 100% report that hasn't been sent yet as the latest one, so that report won't close the issue either.
 
 **Big reports.** A Chat message is limited to 32,000 bytes. Select fewer issues or use `--max-commits`. 100% is refused for a partial batch: report the rest first.
 
@@ -375,7 +378,7 @@ The next report starts **after** `abc1234`. Use `bind` without `--from` for a re
 
 | Command | Meaning |
 |---|---|
-| `prepare [--progress KEY=P ...] [--date DD-MM-YYYY] [--delay MIN] [--max-commits N] [--yes] [--no-summary] [--agent NAME] [--model NAME] [--effort LEVEL] [--agent-timeout SECONDS]` | Build a report, write Jira, and queue or perform delivery. |
+| `prepare [--progress KEY=P ... \| --no-progress] [--date DD-MM-YYYY] [--delay MIN] [--max-commits N] [--yes] [--no-summary] [--agent NAME] [--model NAME] [--effort LEVEL] [--agent-timeout SECONDS]` | Build a report, write Jira, and queue or perform delivery. |
 | `list` | Show reports: `ID  status  send-time  space`. Outside a project repository it lists every project. `OVERDUE` marks a report that should have been sent, with its last error. |
 | `preview ID` | Print the message text of a report. |
 | `cancel ID` | Stop an unsent report (`writing`, `queued` or `sending`). Jira bullets and boundaries stay as they are. |

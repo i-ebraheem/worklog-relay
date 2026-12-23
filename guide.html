@@ -301,6 +301,8 @@ task-report authorize</pre></div>
         <div class="code"><div class="lang"><span>wsl</span><button class="copy">Copy</button></div><pre>task-report prepare
 <span class="cm"># or skip the prompts:</span>
 task-report prepare --progress PROJ-1234=70 --progress PROJ-1200=100
+<span class="cm"># report commits without a percentage (or type - at a task's prompt):</span>
+task-report prepare --no-progress
 <span class="cm"># change the wait for this report only (0–1440 minutes):</span>
 task-report prepare --delay 10
 <span class="cm"># use a date other than the previous workday:</span>

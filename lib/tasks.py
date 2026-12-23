@@ -388,7 +388,7 @@ def is_blank(node):
 
 
 def render(day, rows):
-    """Chat message: the date, then per task its link, commit URL bullets and progress.
+    """Chat message: the date, then per task its link, commit URL bullets and progress (if given).
 
     A blank line follows the date and separates tasks; lines within a task have none.
     """
@@ -399,7 +399,8 @@ def render(day, rows):
             lines.append("commits:")
             # "- " starts a bulleted list item in Google Chat syntax.
             lines += [f"- {c['url']}" for c in r["commits"]]
-        lines.append(f"progress: {r['percent']}%")
+        if r["percent"] is not None:
+            lines.append(f"progress: {r['percent']}%")
         tasks_text.append("\n".join(lines))
     return "\n\n".join([day, *tasks_text])
 
@@ -771,6 +772,9 @@ class App:
             args.delay if getattr(args, "delay", None) is not None
             else self.c.get("delay_minutes", 30)
         )
+        no_progress = getattr(args, "no_progress", False)
+        if no_progress and args.progress:
+            raise ValueError("Use --no-progress or --progress, not both. For one issue: --progress KEY=-")
         specified = {}
         for value in args.progress:
             key, p = value.split("=", 1)
@@ -890,15 +894,18 @@ class App:
             if not commits and not binding.get("reported"):
                 print(f"{key}: baseline recorded; waiting for a task commit.")
                 continue
-            value = specified.get(key)
-            if value is None:
+            if no_progress:
+                value = None
+            elif key in specified:
+                value = specified[key]
+            else:
                 raw = self.prompt_percent(
-                    f"{key} {hit['fields']['summary']} ({len(commits)} new commits), progress 0–100 [skip]: "
+                    f"{key} {hit['fields']['summary']} ({len(commits)} new commits), progress 0–100, - for none [skip]: "
                 )
                 if not raw:
                     continue
                 value = percent(raw)
-            if not commits and value == binding.get("percent"):
+            if not commits and value in (None, binding.get("percent")):
                 continue
             if args.max_commits and len(commits) > args.max_commits:
                 if value == 100:
@@ -973,9 +980,10 @@ class App:
             # No message to wait for: close 100% tasks right away.
             r.update(status="closing", due=time.time())
         for row in r["rows"]:
-            self.s["branches"][row["key"]].update(
-                sha=row["head"], percent=row["percent"], reported=True
-            )
+            binding = self.s["branches"][row["key"]]
+            binding.update(sha=row["head"], reported=True)
+            if row["percent"] is not None:  # without one, the last reported percentage stands
+                binding["percent"] = row["percent"]
             self.s["latest"][row["key"]] = r["id"]
         self.save()
         if not chat:
@@ -1080,7 +1088,9 @@ class App:
             raise ValueError(f"Report {r['id']} is already undone.")
         unsent = r["status"] in ("writing", "queued", "sending")
         summary = ", ".join(
-            f"{row['key']} ({len(row['commits'])} commits, {row['percent']}%)" for row in r["rows"]
+            f"{row['key']} ({len(row['commits'])} commits, "
+            + ("no progress)" if row["percent"] is None else f"{row['percent']}%)")
+            for row in r["rows"]
         )
         print(f"Undo report {r['id']} [{r['status']}]: {summary}")
         if not r.get("chat", True):
@@ -1272,6 +1282,9 @@ def delay_minutes(value):
 
 
 def percent(value):
+    """0 through 100, or None for "-" (report the commits without a percentage)."""
+    if value.strip() == "-":
+        return None
     p = int(value)
     if not 0 <= p <= 100:
         raise ValueError("Progress must be 0 through 100")
@@ -1311,7 +1324,16 @@ def main():
         help="Report at most this many oldest commits per issue",
     )
     prepare.add_argument(
-        "--progress", action="append", default=[], metavar="KEY=PERCENT"
+        "--progress",
+        action="append",
+        default=[],
+        metavar="KEY=PERCENT",
+        help="Report only this issue, at this percentage; KEY=- reports it without one",
+    )
+    prepare.add_argument(
+        "--no-progress",
+        action="store_true",
+        help="Report every issue's new commits without asking for or writing a percentage",
     )
     prepare.add_argument(
         "--date",

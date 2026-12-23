@@ -571,6 +571,47 @@ class Workflow(unittest.TestCase):
         self.assertFalse(first["wake"])
 
 
+    def test_no_progress(self):
+        self.create()
+        self.push()
+        self.report(100)
+        sha = self.push()
+        with patch("builtins.input", side_effect=AssertionError("prompted")):
+            self.app.prepare(argparse.Namespace(progress=[], no_progress=True, max_commits=None))
+        r = list(self.app.s["reports"].values())[-1]
+        self.assertIsNone(r["rows"][0]["percent"])
+        self.assertTrue(r["text"].endswith("/commits/" + sha))
+        self.assertNotIn("progress", r["text"])
+        self.assertEqual(self.app.s["branches"]["PROJ-1"]["percent"], 100)
+        self.assertEqual(self.app.s["branches"]["PROJ-1"]["sha"], sha)
+        self.assertEqual(self.app.s["latest"]["PROJ-1"], r["id"])
+
+        # Nothing new and no percentage: nothing to report.
+        count = len(self.app.s["reports"])
+        self.app.prepare(argparse.Namespace(progress=[], no_progress=True, max_commits=None))
+        self.report("-")
+        self.assertEqual(len(self.app.s["reports"]), count)
+        with self.assertRaises(ValueError):
+            self.app.prepare(
+                argparse.Namespace(progress=["PROJ-1=50"], no_progress=True, max_commits=None)
+            )
+
+        # Neither report closes the issue: the 100% one is no longer the latest.
+        self.clock.return_value = 1000 + 31 * 60
+        self.app.deliver()
+        self.assertEqual({x["status"] for x in self.app.s["reports"].values()}, {"sent"})
+        self.assertFalse(any(row.get("closed") for x in self.app.s["reports"].values() for row in x["rows"]))
+
+        self.app.undo(r, confirm=False)
+        self.assertEqual(self.app.s["branches"]["PROJ-1"]["percent"], 100)
+
+        # "-" at the prompt reports one issue without a percentage.
+        with patch("builtins.input", return_value="-"):
+            self.app.prepare(argparse.Namespace(progress=[], max_commits=None))
+        r = list(self.app.s["reports"].values())[-1]
+        self.assertEqual(r["status"], "queued")
+        self.assertIsNone(r["rows"][0]["percent"])
+
     def test_delay(self):
         self.create()
         self.push()
