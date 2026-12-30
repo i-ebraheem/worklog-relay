@@ -201,7 +201,7 @@ footer { color: var(--muted); font-size: 13px; padding: 48px 0 64px; text-align:
       <div class="node"><div class="dot c-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.5"/><path d="M12 3v5.5M12 15.5V21"/></svg></div><div><b>Commit &amp; push</b><small>Your normal workflow</small></div></div>
       <div class="node"><div class="dot c-acc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h7"/></svg></div><div><b>task-report prepare</b><small>Writes Work Done, queues the message</small></div></div>
       <div class="node pulse"><div class="dot c-win"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><div><b>Review window</b><small>Preview or cancel</small></div></div>
-      <div class="node"><div class="dot c-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></div><div><b>Sent to Chat</b><small>100% moves the task to Done</small></div></div>
+      <div class="node"><div class="dot c-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></div><div><b>Sent to Chat</b><small>100% moves the task to Ready for Review</small></div></div>
     </div>
   </div>
 
@@ -320,7 +320,7 @@ task-report prepare --date 01-12-2026</pre></div>
         <div class="mk c-acc" style="left:6%">prepare</div>
         <div class="mk c-win" style="left:39%">review window</div>
         <div class="mk c-chat" style="left:72%">+delay</div>
-        <div class="mk c-jira" style="left:94%">Done</div>
+        <div class="mk c-jira" style="left:94%">Review</div>
         <div class="lbl" style="left:6%">Jira updated</div>
         <div class="lbl" style="left:39%">preview · cancel</div>
         <div class="lbl" style="left:72%">Chat sent</div>
@@ -388,7 +388,7 @@ progress: 70%</pre>
       <summary>What is the scheduler for? Does Google Chat schedule the message?</summary>
       <div class="body">
         <p>No. Google Chat's API can only send a message immediately. It can't schedule one. The delay before sending (30 minutes by default) happens on your computer instead.</p>
-        <p><code class="i">prepare</code> saves the report locally and registers a one-time Windows scheduled task, <b>worklog-relay report ID</b>, for its send time. Nothing runs before then. At the send time, the task runs <code class="i">task-report deliver</code> in a hidden window. That posts the message to Chat under your name and closes 100% tasks.</p>
+        <p><code class="i">prepare</code> saves the report locally and registers a one-time Windows scheduled task, <b>worklog-relay report ID</b>, for its send time. Nothing runs before then. At the send time, the task runs <code class="i">task-report deliver</code> in a hidden window. That posts the message to Chat under your name and moves 100% tasks to Ready for Review (or the status set in <code class="i">done_status</code>).</p>
         <p>If your computer is asleep or off at the send time, the task runs as soon as Windows can. If delivery fails, for example because you're offline, the tool retries after 5, 15, 30 and 60 minutes. If it still hasn't sent, <code class="i">list</code> marks the report <b>OVERDUE</b> and shows the last error, and <code class="i">prepare</code> warns you. Run <code class="i">task-report deliver</code> yourself then. If the error says Google authorization expired, run <code class="i">task-report authorize</code> first. Tasks for sent or cancelled reports are deleted the next time you run <code class="i">prepare</code> or <code class="i">cancel</code>.</p>
       </div>
     </details>
@@ -400,7 +400,7 @@ progress: 70%</pre>
 
     <details class="card">
       <summary>I reported 100% and then found more work.</summary>
-      <div class="body"><p>Run <code class="i">prepare</code> again with a lower percentage. Only the task's most recent scheduled update can move it to Done. Both messages are still sent, but Jira stays open.</p></div>
+      <div class="body"><p>Run <code class="i">prepare</code> again with a lower percentage. Only the task's most recent scheduled update can move it to Ready for Review. Both messages are still sent, but the task's status doesn't change.</p></div>
     </details>
 
     <details class="card">
@@ -410,7 +410,7 @@ progress: 70%</pre>
 
     <details class="card">
       <summary>Does it work outside WSL? Can I turn Google Chat off?</summary>
-      <div class="body"><p>Yes. It runs on WSL, native Windows and Debian-based Linux. The <code class="i">scheduler</code> setting chooses how messages are sent at their time. The default, <code class="i">auto</code>, uses Windows Task Scheduler on WSL and Windows, a systemd timer on Linux, or nothing, in which case you run <code class="i">task-report deliver</code> yourself.</p><p>Google Chat is off unless <code class="i">chat_enabled</code> is <code class="i">true</code>; it's on in your settings. With it off, <code class="i">prepare</code> only updates Jira, and a 100% report moves the task to Done straight away.</p></div>
+      <div class="body"><p>Yes. It runs on WSL, native Windows and Debian-based Linux. The <code class="i">scheduler</code> setting chooses how messages are sent at their time. The default, <code class="i">auto</code>, uses Windows Task Scheduler on WSL and Windows, a systemd timer on Linux, or nothing, in which case you run <code class="i">task-report deliver</code> yourself.</p><p>Google Chat is off unless <code class="i">chat_enabled</code> is <code class="i">true</code>; it's on in your settings. With it off, <code class="i">prepare</code> only updates Jira, and a 100% report moves the task to Ready for Review straight away.</p></div>
     </details>
 
     <details class="card">

@@ -5,7 +5,7 @@ Turn the commits you push into progress reports in your issue tracker and your t
 `worklog-relay` is a small command-line tool with two commands:
 
 - **`task-create`** creates an issue from a template with your team's fields (type, category, sprint, reporter, assignee) and a local Git branch for it.
-- **`task-report`** finds the new pushed commits on your open issues and asks how far along each one is. It adds the day's work to each issue's **Work Done** section, as the commit messages or as a short plain-language summary written by a coding agent CLI on your machine (Claude Code, Codex, Gemini, Copilot, Cursor, OpenCode or your own), then posts one summary message to a Google Chat space after a delay you choose. A report at 100% moves the issue to Done once the message has been sent.
+- **`task-report`** finds the new pushed commits on your open issues and asks how far along each one is. It adds the day's work to each issue's **Work Done** section, as the commit messages or as a short plain-language summary written by a coding agent CLI on your machine (Claude Code, Codex, Gemini, Copilot, Cursor, OpenCode or your own), then posts one summary message to a Google Chat space after a delay you choose. A report at 100% moves the issue to a status you choose, such as Ready for Review or Done, once the message has been sent.
 
 It works well when an AI agent or a strict commit convention writes your commits, because every commit already says which issue it belongs to.
 
@@ -52,7 +52,7 @@ task-report prepare ──► finds new pushed commits per open, assigned issue
                                         │
                      one-time scheduled task ──► task-report deliver
                                         ├─► posts the message to Google Chat
-                                        └─► at 100%: moves the issue to Done
+                                        └─► at 100%: moves the issue to done_status
 ```
 
 Each issue has a **reporting boundary**, the last commit already reported. `prepare` reports only commits after it, then moves the boundary forward. Every reported commit is also recorded in a hidden property on the Jira issue, so a commit is never reported twice, even from another machine.
@@ -141,7 +141,7 @@ The setup script creates `defaults.toml` from `defaults.example.toml`. Edit it:
 | `jira_site` | (required) | Your site, for example `https://example.atlassian.net`. |
 | `timezone` | `UTC` | An IANA time zone name, such as `Europe/Berlin`. The report date is calculated in this zone. |
 | `workdays` | Sunday to Thursday | The days you work, as a list of names, for example `["monday", "tuesday", "wednesday", "thursday", "friday"]`. Three-letter names work too. The report is dated the last workday before today. |
-| `done_status` | (required) | The status a 100% report moves the issue to, for example `Done`. |
+| `done_status` | (required) | The status a 100% report moves the issue to, for example `Ready for Review` or `Done`. Upper and lower case don't matter. The issue's workflow must allow the move from its current status. |
 | `chat_enabled` | `false` | Send a Google Chat message for each report. |
 | `delay_minutes` | `30` | How long to wait before sending, from 0 to 1440. Gives you time to preview, cancel or undo. |
 | `scheduler` | `auto` | How the delayed send is triggered: `auto`, `wsl`, `windows`, `systemd` or `none`. See [Scheduling](#scheduling-and-delivery). |
@@ -194,7 +194,7 @@ The account needs permission to search, create, edit, assign and transition issu
 
 ### 4. Google Chat (optional)
 
-Skip this section if you keep `chat_enabled = false`. In that case `prepare` only updates Jira, and a 100% report moves the issue to Done straight away.
+Skip this section if you keep `chat_enabled = false`. In that case `prepare` only updates Jira, and a 100% report moves the issue to `done_status` straight away.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project.
 2. Enable the **Google Chat API**.
@@ -357,9 +357,9 @@ The next report starts **after** `abc1234`. Use `bind` without `--from` for a re
 
 **Progress only.** You can report a new percentage without new commits. An issue with no new commits and an unchanged percentage is skipped.
 
-**Without progress.** `--no-progress` reports the new commits of every issue and leaves the `progress:` line out of the message. For a single issue, type `-` at its prompt or pass `--progress PROJ-123=-`. The last reported percentage is kept. Such a report never moves an issue to Done, and it replaces an earlier 100% report that hasn't been sent yet as the latest one, so that report won't close the issue either.
+**Without progress.** `--no-progress` reports the new commits of every issue and leaves the `progress:` line out of the message. For a single issue, type `-` at its prompt or pass `--progress PROJ-123=-`. The last reported percentage is kept. Such a report never moves an issue to `done_status`, and it replaces an earlier 100% report that hasn't been sent yet as the latest one, so that report won't move the issue either.
 
-**Without Work Done.** `--no-work-done` leaves the Jira description unchanged and writes no summary. The Chat message, the percentage and the move to Done work as usual. The commits still count as reported (they are recorded in the hidden `worklog-relay` property), so a later `prepare` won't add them to Work Done. Use `undo` first if you change your mind.
+**Without Work Done.** `--no-work-done` leaves the Jira description unchanged and writes no summary. The Chat message, the percentage and the move to `done_status` work as usual. The commits still count as reported (they are recorded in the hidden `worklog-relay` property), so a later `prepare` won't add them to Work Done. Use `undo` first if you change your mind.
 
 **Big reports.** A Chat message is limited to 32,000 bytes. Select fewer issues or use `--max-commits`. 100% is refused for a partial batch: report the rest first.
 
@@ -449,7 +449,7 @@ Behavior:
 
 - **Missed times.** If the computer is asleep or off at the send time, the task runs as soon as it can: `StartWhenAvailable` on Windows, `Persistent` on systemd. The computer is not woken.
 - **Retries.** A failed delivery records the error and registers its own retries after 5, 15, 30 and 60 minutes. Exit codes can't be used for this: under `conhost --headless` they are always 0. After the last retry, `list` shows `OVERDUE` and `prepare` warns you.
-- **Closing to Done.** At 100%, the issue moves to `done_status` after the message is sent, and only if it is still open and assigned to you, and this is still the latest report for it. A delayed 100% report can't close an issue you have since reported at 80%.
+- **Moving at 100%.** At 100%, the issue moves to `done_status` after the message is sent, and only if it is still open and assigned to you, and this is still the latest report for it. A delayed 100% report can't move an issue you have since reported at 80%. An issue already in `done_status` is left there. If that status still counts as open in Jira, as a review status usually does, `prepare` keeps listing the issue until it is done.
 - **Cleanup.** Wake-ups of finished, cancelled or undone reports are deleted on the next `prepare`, `cancel` or `undo`.
 - **Windows task names** look like `worklog-relay report <id>` and `... retry N`.
 - **Counts as reported.** Once a report is queued, its commits and percentage count as reported. Cancelling doesn't bring them back; use `undo` for that.
@@ -461,7 +461,7 @@ Behavior:
 | Stops an unsent message | Yes | Yes |
 | Removes the report's bullets from Jira | No | Yes. A date line goes only if all its bullets were removed |
 | Restores the boundary, percentage and latest-report pointer | No | Yes |
-| Works on a sent report | No | Yes. The Chat message stays: delete it in Chat. An issue moved to Done stays Done: reopen it in Jira |
+| Works on a sent report | No | Yes. The Chat message stays: delete it in Chat. An issue moved to `done_status` stays there: move it back in Jira |
 | Asks for confirmation | No | Yes. `--yes` skips it |
 
 `undo` takes the most recent report that isn't already undone, including cancelled ones. It refuses when a later report exists for the same issue, so undo newer reports first. After `undo`, run `prepare` again.

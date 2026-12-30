@@ -25,6 +25,7 @@ class FakeJira:
         self.site = site
         self.issues = {}
         self.transitions = []
+        self.targets = [("Ready for Review", "indeterminate"), ("Done", "done")]
         self.properties = {}
         self.reporter = "me"
         self.reporter_on_screen = True
@@ -43,13 +44,13 @@ class FakeJira:
         if path.endswith("/transitions"):
             if body:
                 self.transitions.append(path)
+                name, category = self.targets[int(body["transition"]["id"]) - 1]
+                self.issues["1"]["fields"]["status"] = {"name": name, "statusCategory": {"key": category}}
                 return {}
             return {
                 "transitions": [
-                    {
-                        "id": "1",
-                        "to": {"name": "Done", "statusCategory": {"key": "done"}},
-                    }
+                    {"id": str(i), "to": {"name": name, "statusCategory": {"key": category}}}
+                    for i, (name, category) in enumerate(self.targets, 1)
                 ]
             }
         if path.endswith("/issue") and body:
@@ -515,6 +516,31 @@ class Workflow(unittest.TestCase):
             [c.args[2]["id"] for c in self.output.call_args_list[-2:]], [last["id"]] * 2
         )
 
+
+    def test_review_status(self):
+        self.app.c.update(chat_enabled=False, done_status="Ready For Review")
+        status = lambda: self.jira.issues["1"]["fields"]["status"].get("name")
+        self.create()
+        self.push()
+        self.report(100)
+        self.assertEqual(status(), "Ready for Review")  # an open status, matched without case
+
+        # Still open, so review fixes can be reported; it is already in review, so no second move.
+        self.push()
+        self.jira.targets = [("Done", "done")]
+        self.assertEqual(self.report(100)["status"], "done")
+        self.assertEqual(len(self.jira.transitions), 1)
+
+        # A status the workflow doesn't offer is an error that lists the ones it does.
+        self.jira.issues["1"]["fields"]["status"] = {"name": "To Do", "statusCategory": {"key": "new"}}
+        self.push()
+        with self.assertRaisesRegex(ValueError, "Available: Done"):
+            self.report(100)
+        self.assertEqual(status(), "To Do")
+
+        self.app.c["done_status"] = "Done"
+        self.app.deliver()
+        self.assertEqual(status(), "Done")
 
     def test_wakeup(self):
         self.create()

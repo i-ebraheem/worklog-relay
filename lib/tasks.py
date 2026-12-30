@@ -980,7 +980,7 @@ class App:
         if chat:
             r.update(status="queued", due=time.time() + 60 * r.get("delay", 30))
         else:
-            # No message to wait for: close 100% tasks right away.
+            # No message to wait for: move 100% tasks right away.
             r.update(status="closing", due=time.time())
         for row in r["rows"]:
             binding = self.s["branches"][row["key"]]
@@ -1154,7 +1154,7 @@ class App:
             else:
                 self.s["latest"].pop(row["key"], None)
             if row.get("closed") and row["percent"] == 100:
-                print(f"{row['key']} was moved to Done; reopen it in Jira if needed.")
+                print(f"{row['key']} was moved to {self.c['done_status']}; move it back in Jira if needed.")
         r["status"] = "undone"
         self.save()
         self.tidy()
@@ -1202,7 +1202,7 @@ class App:
             raise RuntimeError("\n".join(failures))
 
     def deliver_report(self, r):
-        """Send the Chat message (when enabled), then close 100% tasks this report controls."""
+        """Send the Chat message (when enabled), then move 100% tasks this report controls to done_status."""
         chat = r.get("chat", True)
         if chat and r["status"] in ("queued", "sending"):
             r["status"] = "sending"
@@ -1223,18 +1223,20 @@ class App:
                 continue
             me = self.jira.api("/rest/api/3/myself")["accountId"]
             issue = self.jira.issue(row["id"])
-            if eligible(issue, me):
+            wanted = self.c["done_status"].strip().casefold()
+            current = issue["fields"]["status"].get("name", "").casefold()
+            # The status may still count as open (a review step), so the issue can already be there.
+            if eligible(issue, me) and current != wanted:
                 path = "/rest/api/3/issue/" + row["id"] + "/transitions"
                 transitions = self.jira.api(path)["transitions"]
-                target = unique(
-                    [
-                        t["id"]
-                        for t in transitions
-                        if t["to"]["name"] == self.c["done_status"]
-                        and t["to"]["statusCategory"]["key"] == "done"
-                    ],
-                    "Done transition",
-                )
+                matches = [t["id"] for t in transitions if t["to"]["name"].casefold() == wanted]
+                if not matches:
+                    available = ", ".join(sorted({t["to"]["name"] for t in transitions})) or "none"
+                    raise ValueError(
+                        f"{row['key']}: can't move to \"{self.c['done_status']}\" (done_status) from its "
+                        f"current status. Available: {available}."
+                    )
+                target = unique(matches, f"transition to {self.c['done_status']}")
                 self.jira.api(path, {"transition": {"id": target}})
             row["closed"] = True
             self.save()
